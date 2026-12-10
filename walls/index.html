@@ -18,10 +18,13 @@
   #layouts h2 { margin-top: 0; }
   #layouts .row { display: flex; gap: 6px; margin: 6px 0; align-items: center; }
   #layouts input[type=text] { flex: 1; min-width: 0; background: #11151a; color: #eee; border: 1px solid #444; border-radius: 6px; padding: 5px 8px; }
-  #llist .item { border-top: 1px solid #333; padding: 6px 0; }
-  #llist .name { font-weight: 600; }
-  #llist .meta { opacity: .6; font-size: 14px; }
-  #llist .current { color: #ffd34f; }
+  #llist .item, #lsaveList .item { border-top: 1px solid #333; padding: 6px 0; }
+  #llist .name, #lsaveList .name { font-weight: 600; }
+  #llist .meta, #lsaveList .meta { opacity: .6; font-size: 14px; }
+  #llist .current, #lsaveList .current { color: #ffd34f; }
+  #llist .pick, #lsaveList .pick { cursor: pointer; border-radius: 6px; padding: 2px 4px; }
+  #llist .pick:hover, #lsaveList .pick:hover { background: #2d4f66; }
+  #layouts button.on { border-color: #ffd34f; color: #ffd34f; }
   button, .btn { background: #2a3038; color: #e8e8e8; border: 1px solid #555; border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 18px; }
   button:hover, .btn:hover { background: #343b45; }
   #status { bottom: 12px; left: 12px; padding: 8px 12px; }
@@ -103,9 +106,15 @@
 </div>
 
 <div id="layouts" class="panel">
-  <h2>Saved layouts</h2>
-  <div class="row"><input type="text" id="lname" placeholder="Name for the current layout"><button id="lsave">Save</button></div>
-  <div id="llist"></div>
+  <h2>Layouts</h2>
+  <div class="meta" id="lopen"></div>
+  <div class="row"><button id="lsaveBtn">Save…</button><button id="lloadBtn">Load…</button><button id="lreset">Reset</button></div>
+  <div id="lsavePane" style="display:none">
+    <div class="row"><input type="text" id="lname" placeholder="Name for a new layout"><button id="lsave">Save as new</button></div>
+    <div class="meta" id="lsaveHint">or pick a saved layout to save over:</div>
+    <div id="lsaveList"></div>
+  </div>
+  <div id="lloadPane" style="display:none"><div id="llist"></div></div>
   <div class="row"><button id="lshare" style="border-color:#5be37d;color:#5be37d">Share link</button><span class="meta" style="opacity:.7">open the model on another device</span></div>
   <div id="lshareBox" style="display:none">
     <div class="row"><input type="text" id="lshareUrl" readonly><button id="lshareCopy">Copy</button></div>
@@ -1660,11 +1669,11 @@ const dirty = new Set();
 
 // ---------- two-press confirmation ----------
 let confirmKey = null, confirmUntil = 0;
-function confirmTwice(key, msg) {
+function confirmTwice(key, msg, ms = 2500) {
   const now = performance.now();
   if (confirmKey === key && now < confirmUntil) { confirmKey = null; return true; }
-  confirmKey = key; confirmUntil = now + 2500;
-  flash(msg, 2.5);
+  confirmKey = key; confirmUntil = now + ms;
+  flash(msg, ms / 1000);
   return false;
 }
 
@@ -1917,7 +1926,7 @@ function setMode(m) {
     select: 'Select: trigger selects, hold to move. A done, X delete, B back. Tip: hold the right grip to select from any mode',
     refmodel: 'New A/B in model: point at the new A in the drawing and pull the trigger, then B. Nothing moves',
     anchor: refPts.length ? 'Anchor: everything is see-through. Mark A then B at the same landmarks to realign' : 'Anchor: mark two landmarks you can find again (A, then B)',
-    layouts: 'Layouts: right stick ↕ to choose, trigger to save or load',
+    layouts: 'Layouts: Save…, Load… or Reset · right stick ↕ to choose, trigger to pick',
   };
   flash(hints[m], 4);
   ghostKey = '';
@@ -2789,33 +2798,84 @@ function renameLayout(id, name) {
   if (L && name.trim()) { L.name = name.trim(); writeLayouts(list); }
 }
 
-// desktop / 2D layouts panel
-const llist = document.getElementById('llist');
+// what's open differs from its saved copy (or, never saved, has anything in it)
+function layoutDirty() {
+  const cur = readLayouts().find(l => l.id === currentLayoutId);
+  return cur ? layoutKey(cur.data) !== layoutKey(layoutData()) : shapes.length > 0;
+}
+const openName = () => { const L = readLayouts().find(l => l.id === currentLayoutId); return L ? L.name : null; };
+// Reset: a blank layout (A/B stay: they're marks in the real room)
+function resetLayout() {
+  applyLayoutData({ v: 1, anchorUuid, refAnchorUuids: refAnchorUuids.slice(), refPts: refPts.map(p => [p.x, p.z]), shapes: [] });
+  currentLayoutId = null;
+  scheduleSave(); renderLayoutList();
+  flash('Reset: a blank layout. Ctrl+Z brings the drawing back', 4);
+}
+// save what's open: over its saved copy, or (never saved) as a new layout
+function saveOpen(name) { return currentLayoutId && readLayouts().some(l => l.id === currentLayoutId) ? overwriteLayout(currentLayoutId) : saveLayoutAs(name || `Layout ${readLayouts().length + 1} · ${stamp()}`); }
+// computer: before replacing what's open, ask to save it. false = cancelled
+function askSave(verb) {
+  if (!layoutDirty()) return true;
+  const n = openName();
+  if (confirm(`Save ${n ? `the changes to "${n}"` : 'the layout you have open'} before you ${verb}?\n\nOK: save it first · Cancel: don't save`)) {
+    if (n) { overwriteLayout(currentLayoutId); flash(`Saved "${n}"`); return true; }
+    const nm = prompt('Name for the layout', `Layout ${readLayouts().length + 1}`);
+    if (nm === null) return false;
+    flash(`Saved "${saveLayoutAs(nm)}"`); return true;
+  }
+  return confirm(`${verb[0].toUpperCase() + verb.slice(1)} without saving? The changes will be lost.`);
+}
+
+// desktop / 2D layouts panel: Save… and Load… each open a list to pick from
+const llist = document.getElementById('llist'), lsaveList = document.getElementById('lsaveList');
+let lpane = '';   // '' | 'save' | 'load'
+function setLPane(p) {
+  lpane = lpane === p ? '' : p;
+  renderLayoutList();
+  if (lpane === 'save') document.getElementById('lname').focus();
+}
 function renderLayoutList() {
-  const list = readLayouts();
+  const list = readLayouts(), n0 = openName();
+  document.getElementById('lopen').textContent = n0 ? `Open: ${n0}` : 'Open: a layout that hasn\'t been saved';
+  document.getElementById('lsavePane').style.display = lpane === 'save' ? 'block' : 'none';
+  document.getElementById('lloadPane').style.display = lpane === 'load' ? 'block' : 'none';
+  document.getElementById('lsaveBtn').classList.toggle('on', lpane === 'save');
+  document.getElementById('lloadBtn').classList.toggle('on', lpane === 'load');
+  document.getElementById('lsaveHint').style.display = list.length ? 'block' : 'none';
   llist.innerHTML = list.length ? '' : '<div class="meta">No saved layouts yet.</div>';
+  lsaveList.innerHTML = '';
   for (const L of list.slice().reverse()) {
-    const div = document.createElement('div');
-    div.className = 'item';
-    const n = L.data.shapes.length;
-    div.innerHTML = `<div class="name ${L.id === currentLayoutId ? 'current' : ''}"></div><div class="meta">${new Date(L.savedAt).toLocaleString()} · ${n} object${n === 1 ? '' : 's'}${L.id === currentLayoutId ? ' · open now' : ''}</div>`;
-    div.querySelector('.name').textContent = L.name;
-    const row = document.createElement('div'); row.className = 'row';
-    const btn = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; row.appendChild(b); };
-    btn('Load', () => { if (confirm(`Load "${L.name}"? The layout you have open now will be replaced (save it first if you want to keep it).`)) { loadLayout(L.id); flash(`Loaded ${L.name}`); } });
-    btn('Save over', () => { if (confirm(`Replace "${L.name}" with the layout you have open now?`)) overwriteLayout(L.id); });
-    btn('Rename', () => { const nn = prompt('New name', L.name); if (nn) renameLayout(L.id, nn); });
-    btn('Delete', () => { if (confirm(`Delete "${L.name}"? This can't be undone.`)) deleteLayout(L.id); });
-    div.appendChild(row);
-    llist.appendChild(div);
+    const n = L.data.shapes.length, cur = L.id === currentLayoutId;
+    const item = (into, onPick, tools) => {
+      const div = document.createElement('div');
+      div.className = 'item';
+      div.innerHTML = `<div class="pick"><div class="name ${cur ? 'current' : ''}"></div><div class="meta">${new Date(L.savedAt).toLocaleString()} · ${n} object${n === 1 ? '' : 's'}${cur ? ' · open now' : ''}</div></div>`;
+      div.querySelector('.name').textContent = L.name;
+      div.querySelector('.pick').onclick = onPick;
+      if (tools) {
+        const row = document.createElement('div'); row.className = 'row';
+        const btn = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = fn; row.appendChild(b); };
+        btn('Load', onPick);
+        btn('Rename', () => { const nn = prompt('New name', L.name); if (nn) renameLayout(L.id, nn); });
+        btn('Delete', () => { if (confirm(`Delete "${L.name}"? This can't be undone.`)) deleteLayout(L.id); });
+        div.appendChild(row);
+      }
+      into.appendChild(div);
+    };
+    item(llist, () => { if (askSave(`load "${L.name}"`)) { loadLayout(L.id); lpane = ''; renderLayoutList(); flash(`Loaded "${L.name}"`); } }, true);
+    item(lsaveList, () => { if (confirm(`Save over "${L.name}" with the layout you have open now?`)) { overwriteLayout(L.id); lpane = ''; renderLayoutList(); flash(`Saved over "${L.name}"`); } });
   }
 }
+document.getElementById('lsaveBtn').onclick = () => setLPane('save');
+document.getElementById('lloadBtn').onclick = () => setLPane('load');
+document.getElementById('lreset').onclick = () => { if (askSave('reset')) { lpane = ''; resetLayout(); } };
 document.getElementById('lsave').onclick = () => {
   const inp = document.getElementById('lname');
   const name = saveLayoutAs(inp.value);
-  inp.value = '';
+  inp.value = ''; lpane = ''; renderLayoutList();
   flash(`Saved "${name}"`);
 };
+document.getElementById('lname').onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') document.getElementById('lsave').click(); };
 // ---------- export / import: move layouts between the Quest and a computer ----------
 // One file holds the working layout (what's open now, saved or not) and every saved layout.
 const layoutKey = (d) => JSON.stringify(d.shapes) + JSON.stringify(d.groundPts || []);
@@ -3511,24 +3571,52 @@ document.getElementById('limport').onchange = async (e) => {
 };
 
 // ---------- headset Layouts menu ----------
-let layoutRow = 0;   // 0 = "save current as new", 1.. = saved layouts (newest first)
+let layoutRow = 0;   // the chosen row of the current view
+let layoutView = 'top';   // 'top' (Save… / Load… / Reset) | 'save' | 'load'
 const layoutsSorted = () => readLayouts().slice().sort((a, b) => b.savedAt - a.savedAt);
+const LP_TOP = ['Save…', 'Load…', 'Reset (start a blank layout)'];
+// sub-lists start with a "← Back" row; their layouts follow (row 1 = newest)
+function layoutRows() {
+  const list = layoutsSorted(), mark = (l) => (l.id === currentLayoutId ? '● ' : '') + l.name;
+  if (layoutView === 'save') return ['← Back', '＋ Save as a new layout', ...list.map(mark)];
+  if (layoutView === 'load') return ['← Back', ...(list.length ? list.map(mark) : ['(no saved layouts yet)'])];
+  return LP_TOP;
+}
+function layoutsGo(v) { layoutView = v; layoutRow = v === 'top' ? 0 : 1; }
 function layoutsTrigger() {
   const list = layoutsSorted();
-  if (layoutRow === 0) { const name = saveLayoutAs(`Layout ${list.length + 1} · ${stamp()}`); flash(`Saved "${name}"`, 3); return; }
+  if (layoutView === 'top') {
+    if (layoutRow === 0) layoutsGo('save');
+    else if (layoutRow === 1) layoutsGo('load');
+    else if (!layoutDirty()) resetLayout();
+    else if (confirmTwice('reset', 'Unsaved changes · A: save them, then reset · trigger again: reset without saving', 6000)) resetLayout();
+    return;
+  }
+  if (layoutRow === 0) { layoutsGo('top'); return; }
+  if (layoutView === 'save') {
+    if (layoutRow === 1) { const name = saveLayoutAs(`Layout ${list.length + 1} · ${stamp()}`); flash(`Saved "${name}"`, 3); layoutsGo('top'); return; }
+    const L = list[layoutRow - 2];
+    if (L && confirmTwice('over' + L.id, `Pull the trigger again to save over "${L.name}"`)) { overwriteLayout(L.id); flash(`Saved over "${L.name}"`, 3); layoutsGo('top'); }
+    return;
+  }
   const L = list[layoutRow - 1];
   if (!L) return;
-  if (confirmTwice('load' + L.id, `Pull the trigger again to load "${L.name}" (replaces what's open now)`)) { loadLayout(L.id); flash(`Loaded "${L.name}"`, 3); }
+  if (!layoutDirty()) { loadLayout(L.id); flash(`Loaded "${L.name}"`, 3); layoutsGo('top'); return; }
+  if (confirmTwice('load' + L.id, `Unsaved changes · A: save them, then load · trigger again: load "${L.name}" without saving`, 6000)) { loadLayout(L.id); flash(`Loaded "${L.name}"`, 3); layoutsGo('top'); }
 }
+// A: answers "save first?" (after a trigger on Reset or on a layout to load)
 function layoutsA() {
-  const L = layoutsSorted()[layoutRow - 1];
-  if (!L) { flash('Choose a saved layout to save over'); return; }
-  if (confirmTwice('over' + L.id, `Press A again to save over "${L.name}"`)) { overwriteLayout(L.id); flash(`Saved over "${L.name}"`, 3); }
+  const list = layoutsSorted(), live = performance.now() < confirmUntil;
+  if (layoutView === 'top' && layoutRow === 2 && live && confirmKey === 'reset') { confirmKey = null; const n = saveOpen(); resetLayout(); flash(`Saved "${n}" · reset to a blank layout`, 4); return; }
+  const L = layoutView === 'load' && list[layoutRow - 1];
+  if (L && live && confirmKey === 'load' + L.id) { confirmKey = null; const n = saveOpen(); loadLayout(L.id); flash(`Saved "${n}" · loaded "${L.name}"`, 4); layoutsGo('top'); return; }
+  flash(layoutView === 'top' ? 'Trigger: choose' : 'Trigger: choose · B: back');
 }
+// B: back; on a layout in the Load list, B twice deletes it
 function layoutsB() {
-  const L = layoutsSorted()[layoutRow - 1];
-  if (!L) { flash('Choose a saved layout to delete'); return; }
-  if (confirmTwice('del' + L.id, `Press B again to delete "${L.name}"`)) { deleteLayout(L.id); layoutRow = Math.max(0, layoutRow - 1); flash(`Deleted "${L.name}"`, 3); }
+  const L = layoutView === 'load' && layoutRow > 0 && layoutsSorted()[layoutRow - 1];
+  if (L) { if (confirmTwice('del' + L.id, `Press B again to delete "${L.name}" · or choose ← Back`)) { deleteLayout(L.id); layoutRow = Math.max(1, layoutRow - 1); flash(`Deleted "${L.name}"`, 3); } return; }
+  if (layoutView !== 'top') layoutsGo('top');
 }
 
 const lpCanvas = document.createElement('canvas');
@@ -3546,8 +3634,9 @@ function updateLayoutsPanel() {
   layoutsPanel.visible = renderer.xr.isPresenting && state.mode === 'layouts';
   if (!layoutsPanel.visible) return;
   const list = layoutsSorted();
-  layoutRow = THREE.MathUtils.clamp(layoutRow, 0, list.length);
-  const key = layoutRow + '|' + currentLayoutId + '|' + list.map(l => l.id + l.name + l.savedAt).join(',');
+  const rows = layoutRows();
+  layoutRow = THREE.MathUtils.clamp(layoutRow, 0, rows.length - 1);
+  const key = layoutView + '|' + layoutRow + '|' + currentLayoutId + '|' + list.map(l => l.id + l.name + l.savedAt).join(',');
   if (key === lpKey) return;
   lpKey = key;
   const ctx = lpCtx;
@@ -3555,20 +3644,23 @@ function updateLayoutsPanel() {
   ctx.fillStyle = 'rgba(15,17,20,0.9)';
   ctx.beginPath(); ctx.roundRect(4, 4, 1016, 760, 30); ctx.fill();
   ctx.fillStyle = '#ffd34f'; ctx.font = 'bold 50px system-ui, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-  ctx.fillText('Layouts', 40, 56);
-  const rows = ['＋ Save current layout as new', ...list.map(l => (l.id === currentLayoutId ? '● ' : '') + l.name)];
+  const open = list.find(l => l.id === currentLayoutId);
+  ctx.fillText(layoutView === 'save' ? 'Save layout' : layoutView === 'load' ? 'Load layout' : 'Layouts', 40, 56);
+  ctx.fillStyle = '#9fb0bf'; ctx.font = '30px system-ui, sans-serif'; ctx.textAlign = 'right';
+  { let t = open ? `Open: ${open.name}` : 'Open: not saved yet'; while (ctx.measureText(t).width > 560 && t.length > 8) t = t.slice(0, -2); ctx.fillText(t, 984, 58); }
+  ctx.textAlign = 'left';
   const visible = 9, start = THREE.MathUtils.clamp(layoutRow - 4, 0, Math.max(0, rows.length - visible));
   ctx.font = '38px system-ui, sans-serif';
   for (let i = start; i < Math.min(rows.length, start + visible); i++) {
     const y = 130 + (i - start) * 62;
     if (i === layoutRow) { ctx.fillStyle = '#2d4f66'; ctx.beginPath(); ctx.roundRect(28, y - 28, 968, 56, 12); ctx.fill(); }
-    ctx.fillStyle = i === 0 ? '#9fd3ff' : '#ffffff';
+    ctx.fillStyle = layoutView === 'top' ? '#ffffff' : i === 0 ? '#9fb0bf' : (layoutView === 'save' && i === 1) ? '#9fd3ff' : '#ffffff';
     let t = rows[i];
     while (ctx.measureText(t).width > 930 && t.length > 4) t = t.slice(0, -2);
     ctx.fillText(t === rows[i] ? t : t + '…', 50, y);
   }
   ctx.fillStyle = '#9fb0bf'; ctx.font = '30px system-ui, sans-serif';
-  ctx.fillText('Stick ↕ choose · Trigger save/load · A save over · B delete', 40, 728);
+  ctx.fillText(layoutView === 'top' ? 'Stick ↕ choose · Trigger: open' : layoutView === 'save' ? 'Stick ↕ choose · Trigger: save here · B: back' : 'Stick ↕ choose · Trigger: load · B twice: delete', 40, 728);
   lpTex.needsUpdate = true;
 }
 
@@ -6340,7 +6432,7 @@ window.wallSketch = {
   get doorPending() { return doorPending; }, get dragging() { return dragging; },
   placePoint, placeAt, finishShape, closeShape, undo, setMode, get multiPick() { return multiPick; }, cyclePreset, clearAll, deleteSelected,
   doorClick, addOpening, doorB, findDoorAtCursor, rotateShape, resizeShape, frameOf, dimsOf, startDrag, updateDrag, endDrag,
-  saveLayoutAs, loadLayout, overwriteLayout, deleteLayout, readLayouts, layoutsTrigger, layoutsA, layoutsB, setView,
+  saveLayoutAs, loadLayout, overwriteLayout, deleteLayout, readLayouts, layoutsTrigger, layoutsA, layoutsB, resetLayout, layoutDirty, layoutRows, get layoutView() { return layoutView; }, set layoutRow(v) { layoutRow = v; }, setView,
   get layoutRow() { return layoutRow; }, set layoutRow(v) { layoutRow = v; },
   frameFromRefs, onTrackingReset, get refState() { return refState; }, get refPhase() { return refPhase; },
   __test: { updateRefAnchors, requestRefAnchors, anchorPos, get refAnchorUuids() { return refAnchorUuids; }, get refAnchors() { return refAnchors; }, setAnchorPhase: (v) => { anchorPhase = v; }, resetRefRuntime },
