@@ -4710,7 +4710,7 @@ function pollGamepads(dt) {
         if (down(0)) { lastEvent = 'menu click'; if (menuClick()) pulse(ctrl, 0.3, 20); else if (popup === 'edit' && startHandleDrag()) pulse(ctrl, 0.3, 20); else dismissMenu(); }
         if (actDown('done') && popup === 'edit' && panelPick() === null && addPointOnOutline()) pulse(ctrl, 0.3, 20);
         if (actDown('delete') && popup === 'edit' && panelPick() === null && removeHoveredPoint()) pulse(ctrl, 0.3, 20);
-        if (actDown('back')) { dismissMenu(); pulse(ctrl, 0.2, 15); }
+        if (actDown('back')) { menuBack(); pulse(ctrl, 0.2, 15); }
         skip(); continue;
       }
       if (recalPending && abHeightStep && actDown('back')) {   // Back: skip the height step after A/B
@@ -4968,6 +4968,16 @@ function toggleMenu() { menuOpen ? closeMenu() : selDoorOk() ? openDoorEdit() : 
 function openDoorEdit() { if (!menuMesh.visible) menuOpen = false; openPopup('door'); }
 // trigger off the panels or B: close the popup first, then the menu
 function dismissMenu() { if (popup && menuMesh.visible) closePopup(); else closeMenu(); }
+// B (Esc on a computer): one step back, the same as the popup's own ‹ Back / Cancel (a popup's inner page → the popup →
+// the menu), then closes the menu
+function menuBack() {
+  if (popup) {
+    const L = popupLayout(), bk = L.B.find(b => b.fn && b.label && b.y === 18);
+    if (bk) { bk.fn(); popPanel.key = ''; mainPanel.key = ''; return; }
+    dismissMenu(); return;
+  }
+  closeMenu();
+}
 function openEdit() { if (selected) { if (!menuMesh.visible) menuOpen = false; openPopup('edit'); } }
 
 function setColorDirect(i) {
@@ -5555,10 +5565,10 @@ function drawPanel(P, layout, subtitle) {
     }
     const hov = i === P.hover && !!b.fn;
     // quiet: small, low-key option buttons (e.g. the Solid / See-through / Off view choices)
-    ctx.fillStyle = b.danger ? (hov ? '#a33a3a' : '#4a2323') : hov ? '#1f6f99' : b.quiet ? (b.on ? '#2c2918' : '#1b1f25') : b.accent ? '#123a46' : b.on ? '#3a3420' : b.fn ? '#262c34' : '#1a1e23';
+    ctx.fillStyle = b.danger ? (hov ? '#a33a3a' : '#4a2323') : hov && !(b.on && !b.quiet) ? '#1f6f99' : b.quiet ? (b.on ? '#6b5a1c' : '#1b1f25') : b.on ? '#ffd34f' : b.accent ? '#123a46' : b.fn ? '#262c34' : '#1a1e23';
     ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, b.quiet ? 8 : 12); ctx.fill();
-    ctx.lineWidth = hov ? (b.quiet ? 4 : 7) : b.quiet ? (b.on ? 2 : 1) : b.on || b.accent ? 4 : 2;
-    ctx.strokeStyle = hov ? '#ffffff' : b.quiet ? (b.on ? '#b39a3e' : '#3a414a') : b.accent ? '#4fd1ff' : b.on ? '#ffd34f' : '#4a525d';
+    ctx.lineWidth = hov ? (b.quiet ? 4 : 7) : b.quiet ? (b.on ? 3 : 1) : b.on ? 5 : b.accent ? 4 : 2;
+    ctx.strokeStyle = hov ? '#ffffff' : b.quiet ? (b.on ? '#ffd34f' : '#3a414a') : b.on ? '#fff6d0' : b.accent ? '#4fd1ff' : '#4a525d';
     ctx.stroke();
     let tx = b.x + b.w / 2;
     ctx.textAlign = 'center';
@@ -5567,18 +5577,20 @@ function drawPanel(P, layout, subtitle) {
       ctx.beginPath(); ctx.arc(b.x + 24, b.y + b.h / 2, 10, 0, 7); ctx.fill();
       ctx.textAlign = 'left'; tx = b.x + 44;
     }
-    ctx.fillStyle = hov ? '#ffffff' : b.quiet ? (b.on ? '#e2c460' : '#9aa4ae') : b.accent ? '#9fe8ff' : b.on ? '#ffd34f' : '#f0f0f0';
+    ctx.fillStyle = b.on && !b.quiet && !b.danger ? '#15171b' : hov ? '#ffffff' : b.quiet ? (b.on ? '#fff3c4' : '#9aa4ae') : b.accent ? '#9fe8ff' : '#f0f0f0';
     let size = b.size || (b.quiet ? 21 : b.h >= 70 ? 34 : 30);
     const maxW = b.w - (b.color !== undefined ? 56 : 20);
+    const lab = b.on && !/^[✓●]/.test(b.label) ? '✓ ' + b.label : b.label;
     ctx.font = `${b.on ? 'bold ' : ''}${size}px system-ui, sans-serif`;
-    while (ctx.measureText(b.label).width > maxW && size > 16) { size -= 1; ctx.font = `${b.on ? 'bold ' : ''}${size}px system-ui, sans-serif`; }
-    ctx.fillText(b.label, tx, b.y + b.h / 2 + 1);
+    while (ctx.measureText(lab).width > maxW && size > 16) { size -= 1; ctx.font = `${b.on ? 'bold ' : ''}${size}px system-ui, sans-serif`; }
+    ctx.fillText(lab, tx, b.y + b.h / 2 + 1);
   });
   P.tex.needsUpdate = true;
 }
 function drawMenu() {
   const sub = `${floorTag()} · ${MODE_NAMES[state.mode]} · ${COLORS[state.colorIdx].name} · ${modeDetail()}`;
   if (menuMesh.visible) drawPanel(mainPanel, menuLayout(), sub);
+  menuMesh.material.color.setScalar(popup && menuMesh.visible ? 0.07 : 1);   // a popup greys out the menu behind it
   if (popup) drawPanel(popPanel, popupLayout(), popup === 'edit' ? 'Changes apply right away · trigger off this panel closes it' : sub);
   menuButtons = popup ? popPanel.buttons : mainPanel.buttons;
 }
@@ -6097,7 +6109,7 @@ window.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { e.preventDefault(); (k === 'y' || e.shiftKey) ? redoStep() : undoStep(); return; }
   const sel = !!selected;
   if (k === 'm' || k === 'o' || k === 'tab') toggleMenu();
-  else if (k === 'escape') { if (menuOpen) { if (nameEdit) nameEdit = null; dismissMenu(); } else escapeAll(); }
+  else if (k === 'escape') { if (menuOpen) menuBack(); else escapeAll(); }
   else if (k === 'f') stepFloor(e.shiftKey ? -1 : 1);
   else if (k === 'r' && sel) { state.vertMode = state.vertMode === 'size' ? 'lift' : 'size'; flash(state.vertMode === 'size' ? '↑/↓: height' : '↑/↓: raise / lower', 2); }
   else if (k === 'pageup' || k === 'pagedown') { const dz = (k === 'pageup' ? 1 : -1) * INCH * (e.shiftKey ? 12 : 2); if (!selection().length && vrMode) vrRise(dz * 6); else for (const s of selection()) liftItem(s, dz); }
@@ -6309,7 +6321,7 @@ renderer.setAnimationLoop((time, frame) => {
   for (const s of shapes) {
     const whole = (s === selected && !wallSecs.size) || multi.has(s);   // (wall sections light up on their own)
     if (s.edgeMat) s.edgeMat.color.set(whole ? 0xffd34f : s === hovered && !wallSecs.has(s) ? 0x4fd1ff : s.edgeBase);
-    const glow = whole ? 0x5a4a00 : s === hovered && !wallSecs.has(s) ? 0x0f3550 : 0x000000;
+    const glow = whole ? 0x8a6a00 : s === hovered && !wallSecs.has(s) ? 0x0f3550 : 0x000000;
     if (s.mats) for (const m of s.mats) if (m.emissive) m.emissive.set(glow);
   }
   if (vrMode) (renderer.xr.isPresenting ? renderer.xr.getCamera() : camera).getWorldPosition(vrSky.position);
