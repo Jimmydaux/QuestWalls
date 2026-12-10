@@ -107,7 +107,7 @@
     <li>With nothing selected (not VR, 0°): left stick ↕ height of the next thing, ↔ opacity</li>
   </ul>
   <h2>Keeping it lined up</h2>
-  Mark <b>A</b> and <b>B</b> (Reset A/B) on two floor landmarks you can find again (room corners, door frames), far apart. The layout then follows those two spots, so taking the headset off and on doesn't move it. Stand on the real floor that matches the floor you're working on.
+  Mark <b>A</b> and <b>B</b> (Set A/B (real life)) on two floor landmarks you can find again (room corners, door frames), far apart. The layout then follows those two spots, so taking the headset off and on doesn't move it. Stand on the real floor that matches the floor you're working on.
   <br><span style="opacity:.7">Desktop: click the floor · W walls · M menu · N next mode · F / Shift+F floor up / down · P plan view · D draft (2D only) · type a number while drawing for an exact length (feet, Enter, inches, Enter) · G grid snap · T tilt · Enter complete (places the wall to the cursor, then ends the run) · Esc clear (drops that wall and ends the run; selection, tracking) · C close · Z undo corner · ↑/↓ height (R: raise/lower) · PgUp/PgDn raise · ←/→ opacity · 1 color · [ ] next type · Ctrl+Z / Ctrl+Shift+Z undo / redo · H hide menus · V view · Q/E rotate (VR: turn) · -/= resize · A width/depth · S select (S again: back) · Ctrl+S select several (each click adds / removes) · Shift+S angle snap · click to select and edit, drag to move · Ctrl+click several · X/Delete delete · Esc steps back (what's in progress → selection → no tool) · with no tool: left-drag on empty space turns the view, left-drag a thing moves it, right-drag pans, wheel zooms · while drawing: right-drag turns the view</span>
 </div>
 
@@ -184,7 +184,7 @@ const PRESETS = [
 const MODES = ['look', 'walls', 'door', 'stairs', 'cabinets', 'patio', 'golf', 'furniture', 'hole', 'slab', 'items', 'select', 'anchor', 'refmodel', 'layouts'];
 // the left trigger cycles through working modes only: Look only and Anchor A/B are chosen deliberately in the menu
 const CYCLE_MODES = ['walls', 'door', 'stairs', 'cabinets', 'items', 'select', 'layouts'];
-const MODE_NAMES = { look: 'Look only', walls: 'Walls', door: 'Doors & windows', stairs: 'Stairs', cabinets: 'Cabinets', patio: 'Covered patio', golf: 'Golf simulator', furniture: 'Draw a block', hole: 'Floor opening', slab: 'Floor outline', items: 'Furniture', select: 'Select', anchor: 'Anchor A/B', refmodel: 'New A/B in model', layouts: 'Layouts' };
+const MODE_NAMES = { look: 'Look only', walls: 'Walls', door: 'Doors & windows', stairs: 'Stairs', cabinets: 'Cabinets', patio: 'Covered patio', golf: 'Golf simulator', furniture: 'Draw a block', hole: 'Floor opening', slab: 'Floor outline', items: 'Furniture', select: 'Select', anchor: 'Set A/B (real life)', refmodel: 'New A/B in model', layouts: 'Layouts' };
 const FOOT = 12 * INCH;
 const DEFAULT_DOOR_W = 36 * INCH;
 const WALL_T = 0.1;          // interior wall thickness (m), ~4"
@@ -2608,8 +2608,8 @@ function placeModelRef(p) {
   if (canAnchor) requestRefAnchors(world.localToWorld(A.clone()), world.localToWorld(B.clone()));
   scheduleSave(); rebuildRefs();
   setMode('look');
-  if (terrain && terrain.b) flash('New A and B set: the terrain is lined up on them. If the layout is off from real life, use Reset A/B on the real landmarks', 7);
-  else flash('New A and B set in the drawing (nothing moved). If the layout is off from real life, use Reset A/B and mark A and B on the real landmarks', 9);
+  if (terrain && terrain.b) flash('New A and B set: the terrain is lined up on them. If the layout is off from real life, use Set A/B (real life) on the real landmarks', 7);
+  else flash('New A and B set in the drawing (nothing moved). If the layout is off from real life, use Set A/B (real life) and mark A and B on the real landmarks', 9);
 }
 function realign(A2, B2) {
   const [A, B] = refPts;
@@ -5086,7 +5086,7 @@ function menuLayout() {
        { label: handover ? '● Hand over (ready)' : 'Hand over headset', on: handover, fn: () => startHandover() }], 2, 58);
   row([{ label: `↶ Undo${undoStack.length ? ` (${undoStack.length})` : ''}`, keep: true, fn: () => undoStep() }, { label: `Redo${redoStack.length ? ` (${redoStack.length})` : ''} ↷`, keep: true, fn: () => redoStep() }], 2, 58);
   row([{ label: state.mode === 'select' ? '● Select / move' : 'Select / move', on: state.mode === 'select', fn: () => setMode('select') },
-       { label: state.mode === 'anchor' ? '● Reset A/B' : 'Reset A/B', on: state.mode === 'anchor', fn: () => setMode('anchor') }], 2, 58);
+       { label: state.mode === 'anchor' ? '● Set A/B (real life)' : 'Set A/B (real life)', on: state.mode === 'anchor', fn: () => setMode('anchor') }], 2, 58);
   if (selected) {
     heading(groupSel() ? `Selected: ${selCount()} items` : sectionMode() ? 'Selected: a wall section' : `Selected: ${describe(selected)}`);
     row([{ label: 'Edit…', keep: true, fn: () => openPopup('edit') }, { label: groupSel() ? `Delete ${selCount()}` : 'Delete', danger: true, fn: () => deleteSelected() }, { label: 'Done', keep: true, fn: () => { clearMulti(); selected = null; } }], 3, 58);
@@ -5565,10 +5565,10 @@ function drawPanel(P, layout, subtitle) {
     }
     const hov = i === P.hover && !!b.fn;
     // quiet: small, low-key option buttons (e.g. the Solid / See-through / Off view choices)
-    ctx.fillStyle = b.danger ? (hov ? '#a33a3a' : '#4a2323') : hov && !(b.on && !b.quiet) ? '#1f6f99' : b.quiet ? (b.on ? '#6b5a1c' : '#1b1f25') : b.on ? '#ffd34f' : b.accent ? '#123a46' : b.fn ? '#262c34' : '#1a1e23';
+    ctx.fillStyle = b.danger ? (hov ? '#a33a3a' : '#4a2323') : hov ? '#1f6f99' : b.quiet ? (b.on ? '#2c2918' : '#1b1f25') : b.accent ? '#123a46' : b.on ? '#3a3420' : b.fn ? '#262c34' : '#1a1e23';
     ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, b.quiet ? 8 : 12); ctx.fill();
-    ctx.lineWidth = hov ? (b.quiet ? 4 : 7) : b.quiet ? (b.on ? 3 : 1) : b.on ? 5 : b.accent ? 4 : 2;
-    ctx.strokeStyle = hov ? '#ffffff' : b.quiet ? (b.on ? '#ffd34f' : '#3a414a') : b.on ? '#fff6d0' : b.accent ? '#4fd1ff' : '#4a525d';
+    ctx.lineWidth = hov ? (b.quiet ? 4 : 7) : b.quiet ? (b.on ? 2 : 1) : b.on || b.accent ? 4 : 2;
+    ctx.strokeStyle = hov ? '#ffffff' : b.quiet ? (b.on ? '#b39a3e' : '#3a414a') : b.accent ? '#4fd1ff' : b.on ? '#ffd34f' : '#4a525d';
     ctx.stroke();
     let tx = b.x + b.w / 2;
     ctx.textAlign = 'center';
@@ -5577,7 +5577,7 @@ function drawPanel(P, layout, subtitle) {
       ctx.beginPath(); ctx.arc(b.x + 24, b.y + b.h / 2, 10, 0, 7); ctx.fill();
       ctx.textAlign = 'left'; tx = b.x + 44;
     }
-    ctx.fillStyle = b.on && !b.quiet && !b.danger ? '#15171b' : hov ? '#ffffff' : b.quiet ? (b.on ? '#fff3c4' : '#9aa4ae') : b.accent ? '#9fe8ff' : '#f0f0f0';
+    ctx.fillStyle = hov ? '#ffffff' : b.quiet ? (b.on ? '#e2c460' : '#9aa4ae') : b.accent ? '#9fe8ff' : b.on ? '#ffd34f' : '#f0f0f0';
     let size = b.size || (b.quiet ? 21 : b.h >= 70 ? 34 : 30);
     const maxW = b.w - (b.color !== undefined ? 56 : 20);
     const lab = b.on && !/^[✓●]/.test(b.label) ? '✓ ' + b.label : b.label;
