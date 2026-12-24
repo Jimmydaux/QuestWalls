@@ -74,7 +74,7 @@
     <li><b>AR / VR</b> at the top (it starts in VR). VR: a grey world; walk, or with nothing selected move with the <b>left stick</b> and turn with the <b>right stick</b></li>
     <li><b>▦ Level</b> bar: <b>▼ Down</b> / <b>Up ▲</b> step through each level's floor, then its walls; the middle opens <b>Levels</b>: go to a level, ceiling height, rename, delete, add a floor above or below (then set its ceiling and floor thickness), and show this floor only / floors below faded / the whole house. The level you're on comes to your feet. On a level's <b>floor</b> step, ☰ › <b>Floor outline</b> or <b>Cut an opening</b> (stairs, vaulted room). <b>Reference level</b> (Main level unless changed) prints its walls lightly in blue on the other levels; its corners snap</li>
     <li><b>▤ Layer</b>: layers, as in Yard Sketch</li>
-    <li><b>Add</b>: <b>Walls</b> (interior / exterior / glass, height of new walls), <b>Doors &amp; windows</b>, <b>Stairs</b> (straight, L, U with a landing, or draw a path: each turn is a landing), <b>Furniture</b> (also bath: mirrors that hang on the wall you point at, alcove / freestanding / modern pedestal / clawfoot tubs; and sinks that drop onto a countertop)</li>
+    <li><b>Add</b>: <b>Walls</b> (interior / exterior / glass, height of new walls), <b>Doors &amp; windows</b>, <b>Stairs</b> (straight, L, U with a landing, or draw a path: each turn is a landing), <b>Furniture</b> (also bath: mirrors that hang on the wall you point at, alcove / freestanding / modern pedestal / clawfoot tubs; sinks that drop onto a countertop; laundry: washer & dryer side by side or stacked)</li>
     <li><b>Tools</b>: New A/B in model, Layouts, Recalibrate floor height, <b>Terrain</b> (real ground from USGS: import a Google Earth KML with placemarks A and B, or type coordinates)</li>
     <li><b>3D / Plan / Draft</b>: Plan is a flat floor plan you can draw on; <b>Draft · 2D only</b> (D) locks the view straight down (right-drag pans, wheel zooms; in the headset it stands up in front of you). <b>View</b>: snap to a 1 ft or 6" grid (lines every foot)</li>
     <li><b>Tracking</b>: hover over a corner for a moment to pick it up (green diamond; hover again to drop it). Pull away: when the cursor lines up square with it, it snaps into line and a green dashed line runs back to it. The run's first corner is always tracked, so the third wall stops square with the start and the fourth closes the room. On a computer, type a number while drawing for an exact length: feet, Enter, inches, Enter</li>
@@ -193,6 +193,11 @@ const PRESETS = [
   { name: 'Kitchen sink 30"', ...IN(30, 20, 14), color: COLOR.Stainless, cat: 'sink', mount: 'counter', lift: 36 * INCH },
   { name: 'Vanity sink', ...IN(20, 17, 11), color: COLOR.White, cat: 'sink', mount: 'counter', lift: 34 * INCH },
   { name: 'Vessel sink', ...IN(16, 16, 14), color: COLOR.White, cat: 'sink', mount: 'counter', lift: 34 * INCH },
+  // laundry: front-load washer and dryer
+  { name: 'Washer & dryer, side by side', ...IN(56, 32, 39), color: COLOR.White, cat: 'laundry' },
+  { name: 'Washer & dryer, stacked', ...IN(27, 32, 77), color: COLOR.White, cat: 'laundry' },
+  { name: 'Washer', ...IN(27, 32, 39), color: COLOR.White, cat: 'laundry' },
+  { name: 'Dryer', ...IN(27, 32, 39), color: COLOR.White, cat: 'laundry' },
 ];
 const MODES = ['look', 'walls', 'door', 'stairs', 'cabinets', 'patio', 'golf', 'furniture', 'hole', 'slab', 'items', 'select', 'anchor', 'refmodel', 'layouts'];
 // the left trigger cycles through working modes only: Look only and Anchor A/B are chosen deliberately in the menu
@@ -5471,6 +5476,8 @@ function popupLayout() {
     row(pick('bath'), 3, 54);
     heading('Sinks · drop onto a countertop');
     row(pick('sink'), 3, 54);
+    heading('Laundry · front-load washer and dryer');
+    row(pick('laundry'), 2, 54);
     row([{ label: 'Draw a block (corners)', on: state.mode === 'furniture', keep: true, fn: () => setMode('furniture') }], 1, 54);
     heading('Golf simulator · base, screen, net and projector in 6 steps');
     row([{ label: '⛳ Golf simulator', on: state.mode === 'golf', fn: () => setMode('golf') }], 1, 58);
