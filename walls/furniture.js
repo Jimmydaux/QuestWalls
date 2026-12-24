@@ -44,6 +44,10 @@ export const MODEL_FOR = {
   'Kitchen sink 30"': ['sink', { bowls: 1 }],
   'Vanity sink': ['sink', { bowls: 1, small: true }],
   'Vessel sink': ['sink', { vessel: true }],
+  'Washer & dryer, side by side': ['laundry', { units: ['w', 'd'] }],
+  'Washer & dryer, stacked': ['laundry', { units: ['w', 'd'], stack: true }],
+  'Washer': ['laundry', { units: ['w'] }],
+  'Dryer': ['laundry', { units: ['d'] }],
 };
 
 const clampPos = (v) => Math.max(v, 0.004);
@@ -332,6 +336,26 @@ export function buildModel(kind, opts, w, d, h, color) {
         }
         faucet(0, -d / 2 + 0.03, !opts.small);
       }
+      break;
+    }
+    case 'laundry': {
+      // front-load washer / dryer units, side by side or stacked (dryer on top); front at +z
+      const body = M(color, 0.35, 0.15), panel = M(shade(color, 0.92), 0.4, 0.15), ring = M(0xb8bdc2, 0.3, 0.8);
+      const glass = M(0x5c6870, 0.1, 0.3), knob = M(0x8f959b, 0.35, 0.7), screen = M(0x1d2a33, 0.3);
+      const units = opts.units || ['w'], n = units.length;
+      const uw = opts.stack ? w : (w - 0.02 * (n - 1)) / n, uh = opts.stack ? (h - 0.01) / n : h;
+      units.forEach((kind, i) => {
+        const x = opts.stack ? 0 : -w / 2 + uw / 2 + i * (uw + 0.02), y0 = opts.stack ? i * (uh + 0.01) : 0;
+        add(rbox(uw, uh, d, 0.02), body, x, y0 + uh / 2, 0);
+        const ph = Math.min(0.14, uh * 0.16);   // control strip along the top front
+        add(box(uw - 0.02, ph, 0.012), panel, x, y0 + uh - ph / 2 - 0.01, d / 2 + 0.002);
+        const k = add(cyl(0.028, 0.028, 0.025), knob, x - uw * 0.28, y0 + uh - ph / 2 - 0.01, d / 2 + 0.012); k.rotation.x = Math.PI / 2;
+        add(box(uw * 0.3, ph * 0.45, 0.006), screen, x + uw * 0.12, y0 + uh - ph / 2 - 0.01, d / 2 + 0.009);
+        // the round door: a chrome ring, tinted glass on the washer, solid on the dryer
+        const r = Math.min(uw * 0.36, (uh - ph) * 0.36), cy = y0 + (uh - ph) * 0.5;
+        const rg = add(new THREE.TorusGeometry(r, 0.022, 10, 36), ring, x, cy, d / 2 + 0.015);
+        const disc = add(cyl(r - 0.01, r - 0.01, 0.01), kind === 'w' ? glass : panel, x, cy, d / 2 + 0.008); disc.rotation.x = Math.PI / 2;
+      });
       break;
     }
     default: {
