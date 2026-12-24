@@ -74,7 +74,7 @@
     <li><b>AR / VR</b> at the top (it starts in VR). VR: a grey world; walk, or with nothing selected move with the <b>left stick</b> and turn with the <b>right stick</b></li>
     <li><b>▦ Level</b> bar: <b>▼ Down</b> / <b>Up ▲</b> step through each level's floor, then its walls; the middle opens <b>Levels</b>: go to a level, ceiling height, rename, delete, add a floor above or below (then set its ceiling and floor thickness), and show this floor only / floors below faded / the whole house. The level you're on comes to your feet. On a level's <b>floor</b> step, ☰ › <b>Floor outline</b> or <b>Cut an opening</b> (stairs, vaulted room). <b>Reference level</b> (Main level unless changed) prints its walls lightly in blue on the other levels; its corners snap</li>
     <li><b>▤ Layer</b>: layers, as in Yard Sketch</li>
-    <li><b>Add</b>: <b>Walls</b> (interior / exterior, height of new walls), <b>Doors &amp; windows</b>, <b>Stairs</b> (straight, L, U with a landing, or draw a path: each turn is a landing), <b>Furniture</b></li>
+    <li><b>Add</b>: <b>Walls</b> (interior / exterior / glass, height of new walls), <b>Doors &amp; windows</b>, <b>Stairs</b> (straight, L, U with a landing, or draw a path: each turn is a landing), <b>Furniture</b> (also bath: mirrors that hang on the wall you point at, alcove / freestanding / modern pedestal / clawfoot tubs; and sinks that drop onto a countertop)</li>
     <li><b>Tools</b>: New A/B in model, Layouts, Recalibrate floor height, <b>Terrain</b> (real ground from USGS: import a Google Earth KML with placemarks A and B, or type coordinates)</li>
     <li><b>3D / Plan / Draft</b>: Plan is a flat floor plan you can draw on; <b>Draft · 2D only</b> (D) locks the view straight down (right-drag pans, wheel zooms; in the headset it stands up in front of you). <b>View</b>: snap to a 1 ft or 6" grid (lines every foot)</li>
     <li><b>Tracking</b>: hover over a corner for a moment to pick it up (green diamond; hover again to drop it). Pull away: when the cursor lines up square with it, it snaps into line and a green dashed line runs back to it. The run's first corner is always tracked, so the third wall stops square with the start and the fourth closes the room. On a computer, type a number while drawing for an exact length: feet, Enter, inches, Enter</li>
@@ -180,6 +180,19 @@ const PRESETS = [
   { name: 'Dresser', ...IN(60, 20, 34), color: COLOR.White },
   { name: 'Nightstand', ...IN(24, 18, 26), color: COLOR.White },
   { name: 'Desk', ...IN(48, 24, 30), color: COLOR.Oak },
+  // bath: mirrors hang on a wall (mount: 'wall', bottom at lift); tubs sit on the floor
+  { name: 'Mirror 36×30', ...IN(36, 1, 30), color: COLOR.Charcoal, cat: 'bath', mount: 'wall', lift: 40 * INCH },
+  { name: 'Mirror 60×36', ...IN(60, 1, 36), color: COLOR.Charcoal, cat: 'bath', mount: 'wall', lift: 40 * INCH },
+  { name: 'Round mirror 30"', ...IN(30, 1, 30), color: COLOR.Oak, cat: 'bath', mount: 'wall', lift: 44 * INCH },
+  { name: 'Alcove tub 60×30', ...IN(60, 30, 20), color: COLOR.White, cat: 'bath' },
+  { name: 'Freestanding tub 66×32', ...IN(66, 32, 23), color: COLOR.White, cat: 'bath' },
+  { name: 'Modern pedestal tub 67×32', ...IN(67, 32, 24), color: COLOR.White, cat: 'bath' },
+  { name: 'Clawfoot tub 60×30', ...IN(60, 30, 25), color: COLOR.White, cat: 'bath' },
+  // sinks drop onto a countertop (mount: 'counter'): turned to face out, sitting on its top
+  { name: 'Kitchen sink 33" double', ...IN(33, 22, 14), color: COLOR.Stainless, cat: 'sink', mount: 'counter', lift: 36 * INCH },
+  { name: 'Kitchen sink 30"', ...IN(30, 20, 14), color: COLOR.Stainless, cat: 'sink', mount: 'counter', lift: 36 * INCH },
+  { name: 'Vanity sink', ...IN(20, 17, 11), color: COLOR.White, cat: 'sink', mount: 'counter', lift: 34 * INCH },
+  { name: 'Vessel sink', ...IN(16, 16, 14), color: COLOR.White, cat: 'sink', mount: 'counter', lift: 34 * INCH },
 ];
 const MODES = ['look', 'walls', 'door', 'stairs', 'cabinets', 'patio', 'golf', 'furniture', 'hole', 'slab', 'items', 'select', 'anchor', 'refmodel', 'layouts'];
 // the left trigger cycles through working modes only: Look only and Anchor A/B are chosen deliberately in the menu
@@ -189,6 +202,8 @@ const FOOT = 12 * INCH;
 const DEFAULT_DOOR_W = 36 * INCH;
 const WALL_T = 0.1;          // interior wall thickness (m), ~4"
 const EXT_WALL_T = 6 * INCH; // exterior wall thickness
+const GLASS_T = 0.5 * INCH;  // glass wall (shower, partition)
+const isGlass = (s) => s.kind === 'walls' && (s.thick || WALL_T) < 0.03;
 const FLOOR_DEPTH = 12 * INCH;   // floor structure between one story's ceiling and the next story's floor
 const RISER = 7.5 * INCH, TREAD = 10 * INCH;   // the stairs aim for these
 // doors, windows and openings cut into a wall: width, bottom (sill) and top heights
@@ -1011,6 +1026,11 @@ function rebuild(s) {
   const mat = new THREE.MeshStandardMaterial({ color: s.color, roughness: 0.9, metalness: 0, transparent: !opaque, opacity: op, depthWrite: opaque });
   const edgeColor = new THREE.Color(s.color).multiplyScalar(0.55);
   const edgeMat = new THREE.LineBasicMaterial({ color: edgeColor, transparent: !opaque, opacity: Math.min(1, op + 0.2) });
+  if (isGlass(s)) {   // glass: clear, a little blue, with a thin metal edge
+    mat.color.set(0xcfeaf4); mat.roughness = 0.05; mat.metalness = 0.1;
+    mat.transparent = true; mat.opacity = Math.min(op, 0.3); mat.depthWrite = false;
+    edgeColor.set(0xa9b2ba); edgeMat.color.copy(edgeColor); edgeMat.transparent = op < 0.999; edgeMat.opacity = Math.min(1, op + 0.3);
+  }
   s.edgeMat = edgeMat; s.edgeBase = edgeColor; s.mats = [mat];
   s.pickables = [];
   const model = s.kind === 'solid' && s.closed && s.name && MODEL_FOR[s.name];
@@ -1828,12 +1848,56 @@ function presetFootprint(c, p, rot) {
     .map(([x, z]) => new THREE.Vector3(c.x + x * cs - z * sn, 0, c.z + x * sn + z * cs));
 }
 function presetRot() { return state.snap ? Math.round(state.presetRot / ROT_STEP) * ROT_STEP : state.presetRot; }
+// where a preset goes: a mirror onto the wall under the laser (facing out, bottom at its height), a sink onto the
+// countertop under it (centered in its depth, faucet at the back, sitting on the top); everything else on the floor
+function itemPlace(p, c) {
+  let rot = presetRot(), lift = p.lift || 0, at = c, on = null;
+  if (p.mount === 'wall') {
+    const w = pickWall();
+    if (w && !isGlass(w.shape)) {
+      const { a, dx, dz } = segInfo(w.shape, w.seg), u = projU(w.shape, w.seg, w.p);
+      const lp = { x: a.x + dx * u, z: a.z + dz * u };
+      let nx = -dz, nz = dx;
+      if ((w.p.x - lp.x) * nx + (w.p.z - lp.z) * nz < 0) { nx = -nx; nz = -nz; }
+      const off = (w.shape.thick || WALL_T) / 2 + p.d / 2 + 0.002;
+      at = new THREE.Vector3(lp.x + nx * off, 0, lp.z + nz * off);
+      rot = Math.atan2(-nx, nz); on = 'wall';
+    }
+  } else if (p.mount === 'counter') {
+    const k = counterAt(c);
+    if (k) { at = k.p; rot = k.rot; lift = k.top; on = 'counter'; }
+  }
+  return { c: at, rot, lift, on };
+}
+// the base-cabinet countertop under the laser (or at c): a spot centered in its depth, the way it faces, its top
+function counterAt(c) {
+  const runs = shapes.filter(s => s.kind === 'cabinets' && s.cab === 'base' && COUNTERS[s.counter] && COUNTERS[s.counter].hex !== null && shapePickable(s));
+  if (!runs.length) return null;
+  const hit = raycaster.intersectObjects(runs.flatMap(s => s.pickables || []), false)[0];
+  const q = hit ? world.worldToLocal(hit.point.clone()) : c;
+  let best = null, bd = Infinity;
+  for (const s of runs) {
+    const P = s.points, side = s.side || 1;
+    for (let i = 0; i < P.length - 1; i++) {
+      const a = P[i], b = P[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z); if (L < 0.05) continue;
+      const dx = (b.x - a.x) / L, dz = (b.z - a.z) / L, nx = -dz * side, nz = dx * side;
+      const u = (q.x - a.x) * dx + (q.z - a.z) * dz, v = (q.x - a.x) * nx + (q.z - a.z) * nz;
+      const out = Math.max(0, -u, u - L) + Math.max(0, CAB_BACK_GAP - v, v - (CAB_BACK_GAP + s.depth + INCH));
+      if (out > 0.15 || out >= bd) continue;
+      bd = out;
+      const uu = THREE.MathUtils.clamp(state.snap ? Math.round(u / INCH) * INCH : u, 0, L), vv = CAB_BACK_GAP + (s.depth + INCH) / 2;
+      best = { p: new THREE.Vector3(a.x + dx * uu + nx * vv, 0, a.z + dz * uu + nz * vv), rot: Math.atan2(-nx, nz), top: (s.lift || 0) + s.height, s };
+    }
+  }
+  return best;
+}
 
 function placePreset(c) {
-  const p = PRESETS[state.presetIdx];
+  const p = PRESETS[state.presetIdx], at = itemPlace(p, c);
   const s = newShape('solid');
   s.name = p.name;
-  s.points = presetFootprint(c, p, presetRot());
+  s.points = presetFootprint(at.c, p, at.rot);
+  if (at.lift) s.lift = at.lift;
   s.closed = true;
   s.height = p.h;
   s.color = state.itemColor ?? p.color;
@@ -3831,6 +3895,7 @@ function describe(s) {
   if (s.kind === 'golf') return 'Golf simulator';
   if (s.kind === 'slab') return 'Floor outline';
   if (s.kind === 'stairs') { const n = s.points.length - 2; return n <= 0 ? 'Stairs' : `Stairs, ${n} landing${n === 1 ? '' : 's'}`; }
+  if (isGlass(s)) return s.closed ? 'Glass enclosure' : 'Glass wall';
   return s.closed ? 'Room walls' : (s.points.length === 2 ? 'Wall' : 'Wall run');
 }
 let lastPickDist = 0;
@@ -4361,13 +4426,13 @@ function updateCursor(hasRay) {
     return;
   }
   if (state.mode === 'items') {
-    const p = PRESETS[state.presetIdx];
+    const p = PRESETS[state.presetIdx], at = itemPlace(p, cursor.p);
     updateGhost();
     ghost.visible = true;
-    ghost.position.copy(cursor.p);
-    ghost.rotation.set(0, -presetRot(), 0);
-    cursorLabel.userData.set(`${p.name} ${p.label}`);
-    cursorLabel.position.y = p.h + 0.2;
+    ghost.position.copy(at.c); ghost.position.y = cursor.p.y + at.lift;
+    ghost.rotation.set(0, -at.rot, 0);
+    cursorLabel.userData.set(`${p.name} ${p.label}${p.mount === 'wall' ? (at.on ? ' · on the wall' : ' · point at a wall') : p.mount === 'counter' ? (at.on ? ' · on the counter' : ' · point at a countertop') : ''}`);
+    cursorLabel.position.y = at.lift + p.h + 0.2;
     return;
   }
   if (state.mode === 'anchor') {
@@ -5350,8 +5415,8 @@ function popupLayout() {
     heading('Covered patio · draw along an outside wall, it goes out from there');
     row([{ label: '▭ Covered patio (start and end on the wall)', on: state.mode === 'patio', fn: () => setMode('patio') }], 1, 58);
     heading(`Draw walls corner by corner · on the ${F.name.toLowerCase()}`);
-    row([{ label: 'Interior wall 4"', on: state.mode === 'walls' && state.wallThick <= WALL_T + 0.001, keep: true, fn: () => { if (state.mode !== 'walls') setMode('walls'); state.wallThick = WALL_T; } },
-         { label: 'Exterior wall 6"', on: state.mode === 'walls' && state.wallThick > WALL_T + 0.001, keep: true, fn: () => { if (state.mode !== 'walls') setMode('walls'); state.wallThick = EXT_WALL_T; } }], 2, 58);
+    const wt = (t) => ({ keep: true, on: state.mode === 'walls' && Math.abs(state.wallThick - t) < 0.001, fn: () => { if (state.mode !== 'walls') setMode('walls'); state.wallThick = t; if (t === GLASS_T) flash('Glass wall: draw it like any wall (shower, partition) · height: below', 3); } });
+    row([{ label: 'Interior wall 4"', ...wt(WALL_T) }, { label: 'Exterior wall 6"', ...wt(EXT_WALL_T) }, { label: 'Glass wall ½"', ...wt(GLASS_T) }], 3, 58);
     heading(`Height of new walls · ${fmtLen(state.heights.walls)}`);
     const hs = (h) => ({ keep: true, on: Math.abs(state.heights.walls - h) < 0.003, fn: () => { state.heights.walls = h; if (current && current.kind === 'walls') { current.height = h; dirty.add(current); } } });
     row([{ label: `Ceiling ${fmtLen(F.height)}`, ...hs(F.height) }, { label: 'Half wall 42"', ...hs(42 * INCH) }, { label: '8 ft', ...hs(8 * FOOT) },
@@ -5394,10 +5459,18 @@ function popupLayout() {
     L.note('Point at the wall where it starts, trigger, then where it ends · A finishes');
     L.note('Start and end on two walls that meet: it turns the corner · the floor makes an island');
     L.note('Base, upper and tall are separate runs: draw the uppers as a second run');
+    heading('Sinks · point at a countertop, trigger drops it in');
+    row(PRESETS.map((p, i) => [p, i]).filter(([p]) => p.cat === 'sink').map(([p, i]) => ({ label: p.name, color: p.color, on: state.mode === 'items' && i === state.presetIdx,
+      fn: () => { if (state.mode !== 'items') setMode('items'); state.presetIdx = i; state.itemColor = null; ghostKey = ''; flash(`${p.name}: point at a countertop`, 2.5); } })), 2, 54);
   } else if (g === 'Furniture') {
+    const pick = (cat) => PRESETS.map((p, i) => [p, i]).filter(([p]) => (p.cat || '') === cat).map(([p, i]) => ({ label: p.name, color: p.color, on: state.mode === 'items' && i === state.presetIdx,
+      fn: () => { if (state.mode !== 'items') setMode('items'); state.presetIdx = i; state.itemColor = null; ghostKey = ''; flash(`${p.name} ${p.label}${p.mount === 'wall' ? ' · point at a wall' : p.mount === 'counter' ? ' · point at a countertop' : ''}`, 2.5); } }));
     heading('Furniture');
-    row(PRESETS.map((p, i) => ({ label: p.name, color: p.color, on: state.mode === 'items' && i === state.presetIdx,
-      fn: () => { if (state.mode !== 'items') setMode('items'); state.presetIdx = i; state.itemColor = null; ghostKey = ''; flash(`${p.name} ${p.label}`, 2); } })), 3, 54);
+    row(pick(''), 3, 54);
+    heading('Bath · mirrors go on the wall you point at');
+    row(pick('bath'), 3, 54);
+    heading('Sinks · drop onto a countertop');
+    row(pick('sink'), 3, 54);
     row([{ label: 'Draw a block (corners)', on: state.mode === 'furniture', keep: true, fn: () => setMode('furniture') }], 1, 54);
     heading('Golf simulator · base, screen, net and projector in 6 steps');
     row([{ label: '⛳ Golf simulator', on: state.mode === 'golf', fn: () => setMode('golf') }], 1, 58);
@@ -5446,7 +5519,8 @@ function editLayout() {
     const hs = (label, h) => ({ label, on: Math.abs(s.height - h) < 0.003, keep: true, fn: () => { s.height = h; dirty.add(s); } });
     row([hs(`Ceiling ${fmtLen(F.height)}`, F.height), hs('Half wall 42"', 42 * INCH), hs('8 ft', 8 * FOOT), hs('9 ft', 9 * FOOT), hs('10 ft', 10 * FOOT), hs('12 ft', 12 * FOOT),
          { label: 'Lower 1"', keep: true, fn: () => { s.height = k(s.height - INCH); dirty.add(s); } }, { label: 'Taller 1"', keep: true, fn: () => { s.height += INCH; dirty.add(s); } },
-         { label: 'Interior 4"', on: (s.thick || WALL_T) <= WALL_T + 0.001, keep: true, fn: () => { s.thick = WALL_T; dirty.add(s); } },
+         { label: 'Glass ½"', on: isGlass(s), keep: true, fn: () => { s.thick = GLASS_T; dirty.add(s); } },
+         { label: 'Interior 4"', on: !isGlass(s) && (s.thick || WALL_T) <= WALL_T + 0.001, keep: true, fn: () => { s.thick = WALL_T; dirty.add(s); } },
          { label: 'Exterior 6"', on: (s.thick || WALL_T) > WALL_T + 0.001, keep: true, fn: () => { s.thick = EXT_WALL_T; dirty.add(s); } }], 2, 52);
     if ((s.openings || []).length) row([{ label: `Remove all ${s.openings.length} doors & windows`, danger: true, keep: true, fn: () => { s.openings = []; lastDoor = null; dirty.add(s); scheduleSave(); } }], 1, 52);
     row([{ label: `+ Covered deck around the outside${s.closed ? ' (all the way round)' : ''}`, keep: true, fn: () => { const m = addPorchFor(s); selected = m[0]; clearMulti(); flash('Covered deck added · posts on the outside edge · ☰ to change it', 3); } }], 1, 56);
@@ -6394,6 +6468,7 @@ window.wallSketch = {
   get doorPending() { return doorPending; }, get dragging() { return dragging; },
   placePoint, placeAt, finishShape, closeShape, undo, setMode, get multiPick() { return multiPick; }, cyclePreset, clearAll, deleteSelected,
   doorClick, addOpening, doorB, findDoorAtCursor, rotateShape, resizeShape, frameOf, dimsOf, startDrag, updateDrag, endDrag,
+  PRESETS, itemPlace, counterAt, isGlass,
   saveLayoutAs, loadLayout, overwriteLayout, deleteLayout, readLayouts, resetLayout, layoutDirty, layoutsLayout, set layoutPick(v) { layoutPick = v; }, get layoutAsk() { return layoutAsk; }, nameSave, get nameEdit() { return nameEdit; }, setView,
   frameFromRefs, onTrackingReset, get refState() { return refState; }, get refPhase() { return refPhase; },
   __test: { updateRefAnchors, requestRefAnchors, anchorPos, get refAnchorUuids() { return refAnchorUuids; }, get refAnchors() { return refAnchors; }, setAnchorPhase: (v) => { anchorPhase = v; }, resetRefRuntime },

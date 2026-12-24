@@ -33,6 +33,17 @@ export const MODEL_FOR = {
   'King bed': ['bed', {}],
   'Twin bed': ['bed', {}],
   'Desk': ['desk', {}],
+  'Mirror 36×30': ['mirror', {}],
+  'Mirror 60×36': ['mirror', {}],
+  'Round mirror 30"': ['mirror', { round: true }],
+  'Alcove tub 60×30': ['tub', { style: 'alcove' }],
+  'Freestanding tub 66×32': ['tub', { style: 'free' }],
+  'Modern pedestal tub 67×32': ['tub', { style: 'pedestal' }],
+  'Clawfoot tub 60×30': ['tub', { style: 'claw' }],
+  'Kitchen sink 33" double': ['sink', { bowls: 2 }],
+  'Kitchen sink 30"': ['sink', { bowls: 1 }],
+  'Vanity sink': ['sink', { bowls: 1, small: true }],
+  'Vessel sink': ['sink', { vessel: true }],
 };
 
 const clampPos = (v) => Math.max(v, 0.004);
@@ -252,6 +263,75 @@ export function buildModel(kind, opts, w, d, h, color) {
       }
       for (const sz of [-1, 1]) add(box(0.05, legH, 0.05), body, w / 2 - 0.05, legH / 2, sz * (d / 2 - 0.05));
       add(box(w - pedW - 0.1, 0.05, 0.02), body, pedW / 2 - 0.02, h - topT - 0.025, -d / 2 + 0.04);
+      break;
+    }
+    case 'mirror': {
+      // hung on a wall: the back against it (-z), the glass facing out; h is the mirror's own height
+      const frame = M(color, 0.5, 0.3), glass = M(0xe4edf2, 0.1, 0.35);
+      glass.emissive = new THREE.Color(0x8fa3ae);
+      const t = Math.max(0.01, d);
+      if (opts.round) {
+        const r = Math.min(w, h) / 2;
+        const f = add(cyl(r, r, t), frame, 0, h / 2, 0); f.rotation.x = Math.PI / 2;
+        const gl = add(cyl(r - 0.02, r - 0.02, 0.004), glass, 0, h / 2, t / 2 + 0.002); gl.rotation.x = Math.PI / 2;
+      } else {
+        add(box(w, h, t), frame, 0, h / 2, 0);
+        add(box(w - 0.04, h - 0.04, 0.004), glass, 0, h / 2, t / 2 + 0.002);
+      }
+      break;
+    }
+    case 'tub': {
+      // a bathtub: alcove (apron box), freestanding oval, modern pedestal (oval on a slim recessed plinth), clawfoot
+      const shell = M(color, 0.25, 0.05), inner = M(0xdde9ee, 0.15, 0.05), metal = M(0xc9ccd0, 0.25, 0.85);
+      const oval = (rx, rz, y0, hh, k = 0.92, mat = shell) => { const m = add(new THREE.CylinderGeometry(1, k, clampPos(hh), 40), mat, 0, y0 + hh / 2, 0); m.scale.set(rx, 1, rz); return m; };
+      const basin = (rx, rz, y) => { const m = add(new THREE.CylinderGeometry(1, 1, 0.006, 40), inner, 0, y, 0); m.scale.set(rx, 1, rz); return m; };
+      if (opts.style === 'alcove') {
+        add(rbox(w, h, d, 0.02), shell, 0, h / 2, 0);
+        basin(w / 2 - 0.09, d / 2 - 0.08, h + 0.001);
+        add(cyl(0.02, 0.02, 0.12), metal, -w / 2 + 0.12, h + 0.1, -d / 2 + 0.05).rotation.x = Math.PI / 2;
+      } else if (opts.style === 'pedestal') {
+        const ph = Math.min(0.14, h * 0.24);
+        oval(w / 2 * 0.5, d / 2 * 0.5, 0, ph, 1, M(shade(color, 0.8), 0.35));
+        oval(w / 2, d / 2, ph, h - ph, 0.62);
+        basin(w / 2 - 0.05, d / 2 - 0.05, h + 0.001);
+        add(cyl(0.015, 0.02, h + 0.25), metal, w / 2 + 0.14, (h + 0.25) / 2, 0);
+      } else if (opts.style === 'claw') {
+        const fh = Math.min(0.15, h * 0.25);
+        oval(w / 2, d / 2, fh, h - fh, 0.85);
+        const lip = add(new THREE.TorusGeometry(1, 0.03, 8, 40), shell, 0, h, 0); lip.rotation.x = Math.PI / 2; lip.scale.set(w / 2, d / 2, 1);
+        basin(w / 2 - 0.05, d / 2 - 0.05, h + 0.001);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(new THREE.SphereGeometry(0.045, 12, 8), metal, sx * w * 0.32, fh * 0.45, sz * d * 0.28);
+      } else {
+        oval(w / 2, d / 2, 0, h, 0.95);
+        basin(w / 2 - 0.05, d / 2 - 0.05, h + 0.001);
+        add(cyl(0.015, 0.02, h + 0.25), metal, w / 2 + 0.14, (h + 0.25) / 2, 0);
+      }
+      break;
+    }
+    case 'sink': {
+      // sits on a countertop (y = 0 is the counter's top): a basin set into it, or a vessel bowl on it, and a faucet behind
+      const steel = M(0xbfc4c9, 0.3, 0.8), dark = M(opts.small ? 0xd9dee2 : 0x6d747b, 0.4, opts.small ? 0.05 : 0.6), bowl = M(0xf4f4f2, 0.2);
+      const faucet = (x, z, tall) => {
+        const fh = tall ? 0.34 : 0.26;
+        add(cyl(0.016, 0.022, fh), steel, x, fh / 2, z);
+        const arm = add(cyl(0.012, 0.012, 0.16), steel, x, fh - 0.01, z + 0.08); arm.rotation.x = Math.PI / 2;
+      };
+      if (opts.vessel) {
+        const r = Math.min(w, d) / 2 - 0.01;
+        const b = add(new THREE.CylinderGeometry(r, r * 0.55, 0.14, 32), bowl, 0, 0.07, 0.02);
+        add(new THREE.CylinderGeometry(r - 0.012, r - 0.012, 0.004, 32), M(0xd5dde2, 0.15), 0, 0.141, 0.02);
+        faucet(0, -d / 2 + 0.03, true);
+      } else {
+        const n = opts.bowls || 1, gap = 0.05, bw = (w - 0.06 - gap * (n - 1)) / n, bd = d - 0.12;
+        const rim = opts.small ? bowl : steel;
+        add(box(w, 0.006, d - 0.04), rim, 0, 0.003, 0.02);
+        for (let i = 0; i < n; i++) {
+          const x = -w / 2 + 0.03 + bw / 2 + i * (bw + gap);
+          const m = add(rbox(bw, 0.004, bd, 0.002), dark, x, 0.007, 0.04);
+          add(cyl(0.022, 0.022, 0.003), steel, x, 0.01, 0.04 + bd * 0.15);
+        }
+        faucet(0, -d / 2 + 0.03, !opts.small);
+      }
       break;
     }
     default: {
